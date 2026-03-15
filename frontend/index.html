@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Robotic Arm Control Center</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #0f172a; /* Slate 900 */
+            color: #f8fafc;
+            overflow-x: hidden;
+        }
+
+        /* Glassmorphism utility */
+        .glass {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+        }
+
+        .cam-feed {
+            background: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40"><rect width="40" height="40" fill="%231e293b"/><path d="M0 40 L40 0 H20 L0 20 Z" fill="%23334155" opacity="0.3"/></svg>');
+            background-size: 20px 20px;
+        }
+
+        /* Pulse animation for scanning */
+        @keyframes scan-line {
+            0% { top: 0; opacity: 0; }
+            10% { opacity: 1; }
+            90% { opacity: 1; }
+            100% { top: 100%; opacity: 0; }
+        }
+
+        .scanning::after {
+            content: '';
+            position: absolute;
+            left: 0;
+            width: 100%;
+            height: 4px;
+            background: #3b82f6; /* Blue 500 */
+            box-shadow: 0 0 10px #3b82f6, 0 0 20px #3b82f6;
+            animation: scan-line 1.5s linear infinite;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+        .joint-gauge { transition: width 0.3s ease-in-out; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Navbar -->
+    <header class="glass sticky top-0 z-50 px-6 py-4 flex justify-between items-center border-b border-slate-700/50">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-lg bg-blue-500/20 flex items-center justify-center text-blue-400">
+                <i class="ph ph-robot text-2xl"></i>
+            </div>
+            <div>
+                <h1 class="text-xl font-bold tracking-tight text-white">Smart Arm Control<span class="text-blue-500">Center</span></h1>
+                <p class="text-xs text-slate-400 font-medium tracking-wide uppercase">AI Quality Inspection Simulation</p>
+            </div>
+        </div>
+        <div class="flex items-center gap-4">
+            <div class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-green-500/10 border border-green-500/20 text-green-400 text-sm font-medium">
+                <div class="w-2 h-2 rounded-full bg-green-400 animate-pulse"></div>
+                System Online
+            </div>
+            <button onclick="downloadReport()" class="flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 hover:text-white transition-colors text-slate-300 rounded-lg text-sm font-medium border border-slate-700">
+                <i class="ph ph-download-simple text-lg"></i> Report
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-grow p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 max-w-[1600px] mx-auto w-full">
+        
+        <!-- Left Column: Camera Feeds & Controls -->
+        <div class="lg:col-span-8 flex flex-col gap-6">
+            
+            <!-- Vision Panel -->
+            <div class="glass rounded-xl p-5 border border-slate-700/50 flex flex-col relative overflow-hidden">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-lg font-semibold flex items-center gap-2 text-white">
+                        <i class="ph ph-camera text-blue-400"></i> Conveyor Vision System
+                    </h2>
+                    <span id="scan-status" class="text-xs font-mono px-2 py-1 bg-slate-800 rounded text-slate-400">IDLE</span>
+                </div>
+                
+                <div class="grid grid-cols-2 gap-4 h-[400px]">
+                    <!-- Live Feed -->
+                    <div class="rounded-lg overflow-hidden border border-slate-700 relative bg-black flex flex-col">
+                        <div class="absolute top-2 left-2 z-10 bg-black/60 backdrop-blur px-2 py-1 rounded text-[10px] font-mono border border-slate-700">RAW FEED</div>
+                        <div id="raw-feed-container" class="w-full h-full flex items-center justify-center text-slate-500 cam-feed">
+                            <span id="feed-placeholder">Awaiting Next Item...</span>
+                            <img id="raw-image" src="" class="hidden w-full h-full object-cover" />
+                        </div>
+                    </div>
+                    
+                    <!-- AI Analysis -->
+                    <div class="rounded-lg overflow-hidden border border-slate-700 relative bg-black flex flex-col">
+                        <div class="absolute top-2 left-2 z-10 bg-black/60 backdrop-blur px-2 py-1 rounded text-[10px] font-mono border border-slate-700 flex items-center gap-2">
+                            AI ANALYSIS <div id="ai-indicator" class="w-2 h-2 rounded-full bg-slate-600"></div>
+                        </div>
+                        <div id="ai-feed-container" class="w-full h-full flex items-center justify-center text-slate-500 cam-feed">
+                            <span id="analysis-placeholder">No Analysis Data</span>
+                            <img id="ai-image" src="" class="hidden w-full h-full object-contain" />
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Controls -->
+                <div class="mt-5 flex gap-4 border-t border-slate-700/50 pt-5">
+                    <button onclick="triggerInspection()" id="inspect-btn" class="flex-1 bg-blue-600 hover:bg-blue-500 text-white font-medium py-3 px-4 rounded-lg transition-all shadow-lg shadow-blue-500/20 flex justify-center items-center gap-2">
+                        <i class="ph ph-scan text-xl"></i> Simulate Inspection Cycle
+                    </button>
+                    <!-- <div class="relative w-1/3">
+                        <input type="file" id="image-upload" class="hidden" accept="image/*" onchange="handleFileUpload(event)">
+                        <label for="image-upload" class="cursor-pointer w-full h-full flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-medium py-3 px-4 rounded-lg transition-all">
+                            <i class="ph ph-upload-simple text-xl"></i> Upload Image
+                        </label>
+                    </div> -->
+                </div>
+            </div>
+
+            <!-- Recent Inspections Logs -->
+            <div class="glass rounded-xl p-5 border border-slate-700/50 flex-grow hidden lg:flex lg:flex-col">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-lg font-semibold flex items-center gap-2 text-white">
+                        <i class="ph ph-list-dashes text-blue-400"></i> Inspection Log
+                    </h2>
+                </div>
+                <div class="overflow-auto max-h-[250px] border border-slate-700/50 rounded-lg">
+                    <table class="w-full text-sm text-left relative">
+                        <thead class="text-xs text-slate-400 uppercase bg-slate-800/80 sticky top-0 z-10">
+                            <tr>
+                                <th class="px-4 py-3 font-medium">Time / ID</th>
+                                <th class="px-4 py-3 font-medium">Status</th>
+                                <th class="px-4 py-3 font-medium">Target Coord</th>
+                                <th class="px-4 py-3 font-medium text-right">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="log-table-body" class="divide-y divide-slate-700/50 font-mono text-[13px]">
+                            <tr class="text-slate-500"><td colspan="4" class="px-4 py-8 text-center">No inspections recorded yet</td></tr>
+                            <!-- Rows injected via JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            
+        </div>
+
+        <!-- Right Column: Kinematics & Stats -->
+        <div class="lg:col-span-4 flex flex-col gap-6">
+            
+            <!-- Statistics -->
+            <div class="grid grid-cols-2 gap-4">
+                <div class="glass rounded-xl p-4 border border-slate-700/50 flex flex-col justify-center items-center relative overflow-hidden group">
+                    <div class="absolute inset-0 bg-green-500/5 opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                    <span class="text-slate-400 text-xs font-semibold uppercase tracking-wider mb-1">Passed Parts</span>
+                    <span id="stat-pass" class="text-3xl font-bold text-green-400 tracking-tight">0</span>
+                </div>
+                <div class="glass rounded-xl p-4 border border-slate-700/50 flex flex-col justify-center items-center relative overflow-hidden group">
+                    <div class="absolute inset-0 bg-red-500/5 opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                    <span class="text-slate-400 text-xs font-semibold uppercase tracking-wider mb-1">Defects Found</span>
+                    <span id="stat-defect" class="text-3xl font-bold text-red-500 tracking-tight">0</span>
+                </div>
+            </div>
+
+            <!-- Live Status Alert -->
+            <div id="status-alert" class="glass rounded-xl p-6 text-center border border-slate-700/50 h-32 flex flex-col justify-center transition-all duration-300">
+                <h3 class="text-slate-400 font-medium font-mono text-sm mb-2">SYSTEM STATUS</h3>
+                <div class="text-2xl font-bold tracking-wider text-slate-300">READY</div>
+            </div>
+
+            <!-- Kinematics Panel -->
+            <div class="glass rounded-xl p-5 border border-slate-700/50 flex-grow flex flex-col">
+                <h2 class="text-lg font-semibold flex items-center gap-2 text-white mb-5 border-b border-slate-700/50 pb-3">
+                    <i class="ph ph-robot-arm text-blue-400"></i> Inverse Kinematics
+                </h2>
+                
+                <div class="text-xs text-slate-400 font-mono mb-4 flex justify-between bg-black/40 p-2 rounded border border-slate-700">
+                    <span>Target: <span id="ik-xyz" class="text-white">WAITING...</span></span>
+                    <span>Reach: <span id="ik-reach" class="text-white">N/A</span></span>
+                </div>
+
+                <div class="space-y-4 flex-grow" id="joints-container">
+                    <!-- Joints injected via JS -->
+                </div>
+                
+                <div class="mt-4 pt-4 border-t border-slate-700/50">
+                    <div class="text-xs text-slate-500 text-center flex items-center justify-center gap-1">
+                        <i class="ph ph-info"></i> Simulated 6-DOF Manipulator Output
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+    </main>
+
+    <script src="app.js"></script>
+</body>
+</html>
